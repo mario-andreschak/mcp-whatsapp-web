@@ -456,6 +456,10 @@ This utility will:
 - `npm run test:watch` - Run unit tests in watch mode during development
 - `npm run test:e2e` - Build, then run end-to-end tests (spawns the real server incl. a headless browser)
 
+### Releasing
+
+Raise `version` in `package.json` and both `version` fields in `server.json` in a pull request. Once it is merged into `main`, the [CI and release workflow](.github/workflows/release.yml) checks the code, publishes the new version to npm, tags it as a GitHub release and updates the [MCP Registry](https://registry.modelcontextprotocol.io) entry. npm accepts the upload through [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored anywhere. A daily run repeats the checks and finishes any step a previous run could not.
+
 ## Troubleshooting
 
 ### Authentication Issues
