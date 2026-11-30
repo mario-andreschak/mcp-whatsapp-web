@@ -1,0 +1,118 @@
+name: CI and release
+
+# Every push, pull request and a daily run check lint, tests and build.
+# On main, a package.json version that npm does not have yet is published:
+# to npm through trusted publishing (no token stored anywhere), as a GitHub
+# release with a tag, and to the MCP Registry. Steps that are already done
+# for that version are skipped, so re-runs and the daily run are safe.
+#
+# One-time setup on npmjs.com (package mcp-whatsapp-web > Settings >
+# Trusted publisher > GitHub Actions): owner mario-andreschak,
+# repository mcp-whatsapp-web, workflow file release.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Tests mock the browser; skip the large Chrome download.
+  PUPPETEER_SKIP_DOWNLOAD: 'true'
+  MCP_PUBLISHER_VERSION: v1.8.21
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Versions in package.json and server.json agree
+        run: |
+          node -e "
+            const pkg = require('./package.json');
+            const srv = require('./server.json');
+            const found = [srv.version, ...srv.packages.map(p => p.version)];
+            const wrong = found.filter(v => v !== pkg.version);
+            if (wrong.length) { console.error('server.json has', wrong, 'but package.json has', pkg.version); process.exit(1); }
+            if (srv.name !== pkg.mcpName) { console.error('server.json name', srv.name, 'differs from mcpName', pkg.mcpName); process.exit(1); }
+          "
+      - name: server.json passes the MCP Registry check
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher validate
+
+  release:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tag and GitHub release
+      id-token: write # npm trusted publishing and MCP Registry login
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: What is left to publish
+        id: todo
+        run: |
+          version=$(node -p "require('./package.json').version")
+          name=$(node -p "encodeURIComponent(require('./server.json').name)")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if npm view "mcp-whatsapp-web@$version" version > /dev/null 2>&1; then npm=done; else npm=todo; fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://registry.modelcontextprotocol.io/v0/servers/$name/versions/$version")
+          if [ "$code" = 200 ]; then registry=done; else registry=todo; fi
+          echo "npm=$npm" >> "$GITHUB_OUTPUT"
+          echo "registry=$registry" >> "$GITHUB_OUTPUT"
+          echo "Version $version: npm $npm, MCP Registry $registry"
+
+      - name: Publish to npm
+        if: steps.todo.outputs.npm == 'todo'
+        run: |
+          # Trusted publishing needs npm 11.5.1 or newer.
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$(npm --version)" || npm install -g npm@11
+          npm --version
+          npm ci
+          npm publish --access public
+
+      - name: Tag and GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.todo.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG already released"
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          fi
+
+      - name: Publish to the MCP Registry
+        if: steps.todo.outputs.registry == 'todo'
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          # The registry checks the npm package, which can take a moment to appear.
+          for attempt in 1 2 3 4 5; do
+            ./mcp-publisher publish && exit 0
+            sleep 30
+          done
+          exit 1
