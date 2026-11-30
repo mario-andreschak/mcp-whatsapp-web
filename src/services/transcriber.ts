@@ -103,6 +103,13 @@ export class VoiceTranscriber {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'wa-voice-'));
     try {
       for (const [index, id] of unique.entries()) {
+        try {
+          // A stored transcript is message content too: check the chat limit before handing it out.
+          await this.backend.assertMessageAllowed?.(id);
+        } catch (error) {
+          results.set(id, { message_id: id, error: errorText(error) });
+          continue;
+        }
         const stored = this.stored(id);
         if (stored !== undefined) {
           results.set(id, { message_id: id, text: stored, cached: true });

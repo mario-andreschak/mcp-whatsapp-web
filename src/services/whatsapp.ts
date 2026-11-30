@@ -680,6 +680,26 @@ export class WhatsAppService implements WhatsAppBackend {
     };
   }
 
+  /**
+   * WhatsApp Web knows many people by a private id (@lid) as well as by their number. Each id
+   * is asked about on its own: WhatsApp Web fails the whole question when one has no twin.
+   */
+  async chatAliases(ids: string[]): Promise<string[]> {
+    const aliases = new Set(ids);
+    if (!this.isInitialized || typeof this.client?.getContactLidAndPhone !== 'function') return [...aliases];
+    for (const id of ids) {
+      if (!/@(c\.us|s\.whatsapp\.net|lid)$/.test(id)) continue;
+      try {
+        const [pair] = await this.client.getContactLidAndPhone([id.replace(/@s\.whatsapp\.net$/, '@c.us')]);
+        if (pair?.lid) aliases.add(pair.lid);
+        if (pair?.pn) aliases.add(pair.pn);
+      } catch (error) {
+        log.debug(`No other id known for ${id}:`, error);
+      }
+    }
+    return [...aliases];
+  }
+
   // --- Wrapper Methods for WhatsApp Functionality ---
 
   // Note: WWebContact and WWebChat aliases are removed from imports, use Contact and Chat directly

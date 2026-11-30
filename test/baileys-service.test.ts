@@ -531,6 +531,17 @@ describe('Baileys persisted history and opaque IDs', () => {
     expect((await restored.service.getMessages('12025550102@c.us', 1))[0].id).toBe(id);
   });
 
+  it('ties a listed number to its private id for WHATSAPP_ALLOWED_CHATS, never a stranger', async () => {
+    const { service, socket } = await connected();
+    const lid = '999888777@lid';
+    expect(await service.chatAliases([peer])).toEqual([peer]);
+    socket.ev.emit('lid-mapping.update', { lid, pn: peer });
+    expect(new Set(await service.chatAliases(['12025550102@c.us']))).toEqual(new Set(['12025550102@c.us', peer, lid]));
+    expect(new Set(await service.chatAliases([lid]))).toEqual(new Set([lid, peer]));
+    expect(await service.chatAliases(['555000111@lid'])).toEqual(['555000111@lid']);
+    expect(await service.chatAliases(['not a chat'])).toEqual(['not a chat']);
+  });
+
   it('applies incremental contact, chat, message update and delete events', async () => {
     const { service, socket } = await connected();
     sync(socket, [oldMessage()]);

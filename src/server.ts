@@ -14,6 +14,7 @@ import { WhatsAppOAuthProvider } from './auth/oauth-provider.js';
 import { createLinkRouter } from './auth/link-page.js';
 import type { WhatsAppBackend } from './services/backend.js';
 import { createWhatsAppBackend } from './services/backend-factory.js';
+import { ALLOWED_CHATS_ENV, chatLimitFromEnv, limitBackend, type ChatLimit } from './services/chat-limit.js';
 import { log } from './utils/logger.js';
 import { packageVersion } from './utils/version.js';
 import { webjsOAuthStorePath } from './utils/data-paths.js';
@@ -55,6 +56,9 @@ export class WhatsAppMcpServer {
   private httpServer: ReturnType<express.Express['listen']> | null = null;
   private stopping = false;
   private shutdownPromise?: Promise<void>;
+  private chatLimit: ChatLimit | null = null;
+  /** What the tools see: the backend itself, or limited to WHATSAPP_ALLOWED_CHATS. */
+  private toolBackend?: WhatsAppBackend;
 
   constructor(whatsapp?: WhatsAppBackend) {
     if (whatsapp) this.whatsapp = whatsapp;
@@ -66,21 +70,26 @@ export class WhatsAppMcpServer {
    * be bound to one transport at a time).
    */
   private createServer(): McpServer {
+    const whatsapp = this.toolBackend ??= limitBackend(this.whatsapp, this.chatLimit);
+    const limited = this.chatLimit
+      ? ` It is limited to ${this.chatLimit.chats.length === 1 ? 'one chat' : `${this.chatLimit.chats.length} chats`}`
+        + ` (${this.chatLimit.chats.join(', ')}); every other chat is refused.`
+      : '';
     const server = new McpServer(SERVER_INFO, {
       capabilities: {
         logging: {},
-        ...(supportsEvents(this.whatsapp) ? { experimental: { events: {} } } : {}),
+        ...(supportsEvents(whatsapp) ? { experimental: { events: {} } } : {}),
       },
-      instructions: 'This server provides tools to interact with WhatsApp.',
+      instructions: `This server provides tools to interact with WhatsApp.${limited}`,
     });
 
-    registerAuthTools(server, this.whatsapp);
-    registerContactTools(server, this.whatsapp);
-    registerChatTools(server, this.whatsapp);
-    registerMessageTools(server, this.whatsapp);
-    registerMediaTools(server, this.whatsapp);
-    registerCallTools(server, this.whatsapp);
-    registerEventHandlers(server, this.whatsapp);
+    registerAuthTools(server, whatsapp);
+    registerContactTools(server, whatsapp);
+    registerChatTools(server, whatsapp);
+    registerMessageTools(server, whatsapp);
+    registerMediaTools(server, whatsapp);
+    registerCallTools(server, whatsapp);
+    registerEventHandlers(server, whatsapp);
 
     server.tool('ping', async () => ({
       content: [{ type: 'text', text: 'pong' }],
@@ -91,6 +100,9 @@ export class WhatsAppMcpServer {
 
   async start(transportType: TransportType = 'stdio') {
     if (this.stopping) return;
+    // A mistake in the list stops the server here, before anything is linked or reachable.
+    this.chatLimit = chatLimitFromEnv();
+    if (this.chatLimit) log.info(`${ALLOWED_CHATS_ENV}: only these chats can be used: ${this.chatLimit.chats.join(', ')}`);
     const backend = this.whatsapp ?? await createWhatsAppBackend();
     if (this.stopping) {
       await backend.destroy();

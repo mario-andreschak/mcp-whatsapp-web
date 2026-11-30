@@ -348,3 +348,51 @@ describe('events over MCP against a real receiver', () => {
     expect((result.structuredContent as { messages: unknown[] }).messages).toHaveLength(1);
   });
 });
+
+describe('events under WHATSAPP_ALLOWED_CHATS', () => {
+  function limitedFixture(respond: Parameters<typeof receiver>[0]) {
+    const store = new BaileysStore(directory());
+    cleanups.push(() => store.close());
+    const known = new Map<string, SimpleMessage>();
+    const gate = { allowOther: false };
+    const { deliveries, fetcher } = receiver(respond);
+    const events = new MessageEvents(store, {
+      normalizeChatId: id => id, getMessage: async id => known.get(id) ?? null, ensureReady: async () => {}, annotate: async value => value,
+      allowsChats: ids => ids.includes(GROUP) || (gate.allowOther && ids.includes(OTHER)),
+    }, { fetch: fetcher, retryDelaysMs: [5], notReadyDelayMs: 5 });
+    cleanups.push(() => events.stop());
+    events.start();
+    const add = (...items: SimpleMessage[]) => { for (const item of items) known.set(item.id, item); return items; };
+    return { events, deliveries, add, gate };
+  }
+
+  it('delivers only listed chats, even to a subscription for all chats', async () => {
+    const { events, deliveries, add } = limitedFixture(() => 200);
+    subscribe(events);
+    events.record(add(message('other', { chatId: OTHER, to: OTHER }), message('listed')), true);
+    await until(() => deliveries.length === 1);
+    await settle();
+    expect(deliveries.map(item => item.parsed.data.id)).toEqual(['listed']);
+  });
+
+  it('refuses a subscription that names a chat outside the list', () => {
+    const { events } = limitedFixture(() => 200);
+    expect(() => subscribe(events, { chat_ids: [GROUP, OTHER] })).toThrow(/WHATSAPP_ALLOWED_CHATS\): 120363000000000001@g.us/);
+    expect(subscribe(events, { chat_ids: [GROUP] }).id).toMatch(/^sub_/);
+  });
+
+  it('holds back an event that was queued before the chat left the list', async () => {
+    const { events, deliveries, add, gate } = limitedFixture(attempt => {
+      if (attempt === 1) { gate.allowOther = false; return 500; }
+      return 200;
+    });
+    gate.allowOther = true;
+    subscribe(events);
+    events.record(add(message('other', { chatId: OTHER, to: OTHER })), true);
+    await until(() => deliveries.length === 1);
+    await settle();
+    events.record(add(message('listed')), true);
+    await until(() => deliveries.length === 2);
+    expect(deliveries.map(item => item.parsed.data.id)).toEqual(['other', 'listed']);
+  });
+});
