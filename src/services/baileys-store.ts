@@ -303,6 +303,13 @@ export class BaileysStore {
     return row?.canonical ?? normalized;
   }
 
+  /** The private (@lid) ids known to stand for this phone-number identity. */
+  aliasesOf(canonical: string): string[] {
+    this.assertOpen();
+    const rows = this.db.prepare('SELECT alias FROM jid_aliases WHERE canonical = ?').all(jidNormalizedUser(canonical)) as { alias: string }[];
+    return rows.map(row => row.alias);
+  }
+
   /** Merge existing LID history into its phone-number identity atomically. */
   setLidMapping(lid: string, pn: string): void {
     this.assertOpen();

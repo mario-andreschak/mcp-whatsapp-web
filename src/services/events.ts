@@ -81,6 +81,12 @@ export interface MessageEventHost {
   ensureReady(timeoutMs?: number): Promise<void>;
   /** Adds the voice-note transcript where one can be produced. Must not throw for a failed transcription. */
   annotate(message: SimpleMessage): Promise<SimpleMessage>;
+  /**
+   * Whether WHATSAPP_ALLOWED_CHATS lets any of these chats through. Absent when no limit is set.
+   * Checked when an event is recorded and again when it is delivered, so events queued before
+   * the limit was set are not sent either.
+   */
+  allowsChats?(ids: string[]): boolean;
 }
 
 export interface MessageEventDeps {
@@ -247,6 +253,10 @@ export class MessageEvents {
     validateUrl(request.delivery.url);
     validateSecret(request.delivery.secret);
     const { chatIds, includeOwn } = this.resolveFilter(request.arguments);
+    const outside = this.outsideLimit(chatIds);
+    if (outside.length) {
+      throw new EventRequestError(INVALID_PARAMS, `chat_ids lists chats this server may not use (WHATSAPP_ALLOWED_CHATS): ${outside.join(', ')}.`);
+    }
     const id = this.subscriptionId(request.delivery.url, request.name, chatIds, includeOwn);
     const now = this.now();
     const ttl = Math.min(MAX_TTL_MS, Math.max(MIN_TTL_MS, request.ttlMs ?? DEFAULT_TTL_MS));
@@ -292,6 +302,10 @@ export class MessageEvents {
       const { chatIds, includeOwn } = this.resolveFilter({
         ...(ids?.length ? { chat_ids: ids } : {}), include_own: process.env.WHATSAPP_WEBHOOK_INCLUDE_OWN === '1',
       });
+      const outside = this.outsideLimit(chatIds);
+      if (outside.length) {
+        log.warn(`WHATSAPP_WEBHOOK_CHAT_IDS names chats outside WHATSAPP_ALLOWED_CHATS; they are never delivered: ${outside.join(', ')}.`);
+      }
       const existing = this.store.getEventSubscription(ENV_SUBSCRIPTION_ID);
       this.store.saveEventSubscription({
         id: ENV_SUBSCRIPTION_ID, url, secret, names: environmentEventNames(), chatIds, includeOwn,
@@ -310,7 +324,21 @@ export class MessageEvents {
 
   private matches(sub: StoredEventSubscription, name: string, chatIds: string[], fromMe: boolean): boolean {
     return sub.names.includes(name) && (sub.includeOwn || !fromMe)
-      && (sub.chatIds === null || chatIds.some(id => sub.chatIds!.includes(id)));
+      && (sub.chatIds === null || chatIds.some(id => sub.chatIds!.includes(id)))
+      && this.withinLimit(chatIds);
+  }
+
+  /** Every event passes this, whoever subscribed. A failing check counts as "not allowed". */
+  private withinLimit(chatIds: string[]): boolean {
+    if (!this.host.allowsChats) return true;
+    try { return this.host.allowsChats(chatIds); } catch (error) {
+      log.warn('Could not check WHATSAPP_ALLOWED_CHATS; holding the event back:', error);
+      return false;
+    }
+  }
+
+  private outsideLimit(chatIds: string[] | null): string[] {
+    return chatIds?.filter(id => !this.withinLimit([id])) ?? [];
   }
 
   /** A call matches a chat filter by its chat or its caller. */

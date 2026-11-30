@@ -98,6 +98,25 @@ describe('lazy backend loading', () => {
     expect(WebjsConstructor).not.toHaveBeenCalled();
   });
 
+  it('hands out the driver limited to WHATSAPP_ALLOWED_CHATS, and its webhooks too', async () => {
+    vi.stubEnv('WHATSAPP_BACKEND', 'baileys');
+    vi.stubEnv('WHATSAPP_ALLOWED_CHATS', '+49 151 12345678');
+    const { createWhatsAppBackend } = await import('../src/services/backend-factory.js');
+    const { ChatLimitedBackend } = await import('../src/services/chat-limit.js');
+    const backend = await createWhatsAppBackend();
+    expect(backend).toBeInstanceOf(ChatLimitedBackend);
+    expect(backend.backend).toBe('baileys');
+    expect(BaileysConstructor).toHaveBeenCalledWith({ chatLimit: expect.objectContaining({ chats: ['4915112345678@s.whatsapp.net'] }) });
+  });
+
+  it('stops on a broken WHATSAPP_ALLOWED_CHATS before loading either driver', async () => {
+    vi.stubEnv('WHATSAPP_ALLOWED_CHATS', '0151 12345678');
+    const { createWhatsAppBackend } = await import('../src/services/backend-factory.js');
+    await expect(createWhatsAppBackend()).rejects.toThrow(/country code/);
+    expect(importWebjs).not.toHaveBeenCalled();
+    expect(importBaileys).not.toHaveBeenCalled();
+  });
+
   it('propagates construction failures without switching the selected backend', async () => {
     vi.stubEnv('WHATSAPP_BACKEND', 'baileys');
     const error = new Error('Session database is locked by another instance');

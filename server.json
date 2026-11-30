@@ -83,6 +83,12 @@
           "format": "filepath"
         },
         {
+          "name": "WHATSAPP_ALLOWED_CHATS",
+          "description": "Limit the server to these chats: phone numbers with country code and/or chat IDs (@c.us, @s.whatsapp.net, @g.us, @lid), comma-separated. Every other chat is refused for sending, reading, listing and webhooks. A mistake or an empty value stops the server; leave it out to allow every chat.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "WHATSAPP_PAIRING_PHONE_NUMBER",
           "description": "Phone number pairing: when set (international, symbol-free format, e.g. 4915112345678), an 8-character pairing code is logged to stderr on startup instead of relying on the QR code",
           "isRequired": false,

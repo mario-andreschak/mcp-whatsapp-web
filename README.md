@@ -24,6 +24,7 @@ With this MCP server, you can:
 - **MCP Server**: Implements the [Model Context Protocol](https://modelcontextprotocol.io/) for seamless integration with AI assistants
 - **Media Support**: Send and receive images, videos, documents, and audio messages
 - **Webhooks** (Baileys): signed notifications for new messages and for incoming calls, including who is calling
+- **Chat limit**: `WHATSAPP_ALLOWED_CHATS` keeps the agent to chosen numbers or groups; every other chat is refused (see [Limiting the server to chosen chats](#limiting-the-server-to-chosen-chats))
 - **Multiple Transport Options**: Supports stdio and Streamable HTTP transports — even both at once from a single process (start with stdio and set `MCP_HTTP_PORT` to additionally expose `http://127.0.0.1:<port>/mcp`, or run HTTP-only with `--http`)
 - **Flexible Authentication**: QR code (as an MCP image tool), pairing code (`request_pairing_code` tool, or automatically printed to stderr at startup via `WHATSAPP_PAIRING_PHONE_NUMBER`), and an optional OAuth flow for HTTP clients (`MCP_OAUTH=true`) where the browser authorization page shows the WhatsApp QR code — unlinking WhatsApp revokes tokens so clients automatically re-authenticate
 
@@ -151,6 +152,31 @@ Short network problems, restarts, stray errors from WhatsApp and a full disk do 
 
 **Backups of discarded sign-ins.** When WhatsApp clearly says the device was removed, the old sign-in is not deleted. It is set aside as a dated copy in the `backups` folder inside the sign-in folder (the newest three are kept), and the log says why. If that was a mistake, stop the server, move the current `session.sqlite` (and its `-wal` and `-shm` files) out of the way and copy the backup back as `session.sqlite`. The `logout` tool is different: it is your explicit choice and erases the sign-in without a backup.
 
+### Limiting the server to chosen chats
+
+A linked device sees the whole WhatsApp account. If the agent should only ever deal with certain chats (one customer, a support number, a family group), list them in `WHATSAPP_ALLOWED_CHATS`:
+
+```dotenv
+# Phone numbers with country code and/or chat IDs, separated by commas
+WHATSAPP_ALLOWED_CHATS=+49 151 12345678, 120363000000000000@g.us
+```
+
+With this set, the agent works as if the other chats did not exist:
+
+- Sending text, media, voice notes or reactions anywhere else is refused before anything is sent.
+- `list_chats` and `search_contacts` show only the listed chats.
+- Reading messages, chat or contact details, media or voice-note transcripts from any other chat is refused.
+- Webhooks (messages and calls) report only the listed chats, whatever a subscription asks for. A subscription that names another chat is refused, and events that were waiting from before the limit are not sent.
+- `get_backend_status` shows the list as `allowedChats`, and the server tells the connecting AI client about the limit.
+
+In a listed group the agent reads and answers everyone in that group, but it cannot write to a member privately unless that number is listed too.
+
+Write numbers as `+49 151 12345678`, `0049 151 12345678` or `4915112345678`; a number without country code (`0151 ...`) is refused. WhatsApp sometimes shows a person only by a private id ending in `@lid`. The server matches it to the listed number as soon as it knows the pair; until then that chat is refused, never let through. You can also list the `@lid` id itself.
+
+A mistake in the list (a typo, a number without country code, or the setting present but empty) stops the server at start, so a slip never opens the whole account. Leave the setting out to allow every chat, as before.
+
+This limits what the agent can do through this server. The linked device itself still receives the whole account, like any linked WhatsApp device, and the Baileys backend keeps the synchronized history in its sign-in folder, so keep that folder private. For a complete separation, link a WhatsApp number that is used only for this.
+
 ### Voice notes
 
 Voice notes arrive as audio, so on their own they show up as `"type": "ptt"` with an empty body. Transcription is off by default; to turn it on, point `WHATSAPP_TRANSCRIBE_COMMAND` at a speech-to-text command. The server converts each voice note to a 16 kHz mono WAV file, runs the command once per batch with the file paths appended, and reads one JSON line per file:
@@ -196,6 +222,8 @@ WHATSAPP_WEBHOOK_CHAT_IDS=120363000000000000@g.us
 # Optional. Which events this receiver gets; the default is message.received only.
 WHATSAPP_WEBHOOK_EVENTS=message.received,call.received,call.ended
 ```
+
+With `WHATSAPP_ALLOWED_CHATS` set, every receiver only hears about the listed chats (see [Limiting the server to chosen chats](#limiting-the-server-to-chosen-chats)).
 
 ### Call events (webhooks)
 
@@ -473,4 +501,4 @@ backend.onMessage(message => console.log(message.chatId, message.body, message.m
 await backend.initialize();
 ```
 
-`onMessage` reports live messages only, never history sync. The warning at the top of this README applies here too.
+`onMessage` reports live messages only, never history sync. With `WHATSAPP_ALLOWED_CHATS` set, the backend comes limited to those chats, `onMessage` included. The warning at the top of this README applies here too.

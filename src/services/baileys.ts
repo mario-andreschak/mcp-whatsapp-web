@@ -28,6 +28,7 @@ import {
   CALL_FRESH_MS, MessageEvents, type CallContact, type CallDetails, type CallEndReason, type MessageEventDeps,
 } from './events.js';
 import { transcriberFor } from './transcriber.js';
+import { chatKey, chatLimitFromEnv, type ChatLimit } from './chat-limit.js';
 import type {
   BackendStatus, ConnectionState, ConnectionStatus, MediaData, SentMessage, SimpleChat, SimpleContact, SimpleMessage, WhatsAppBackend,
 } from './backend.js';
@@ -53,6 +54,8 @@ export interface BaileysServiceDeps {
   historyRequestTimeoutMs?: number;
   /** Current WhatsApp Web version; defaults to a lookup unless a socket factory is injected. */
   resolveVersion?: () => Promise<WAVersion | undefined>;
+  /** Chats that webhook events may come from; defaults to WHATSAPP_ALLOWED_CHATS. null: every chat. */
+  chatLimit?: ChatLimit | null;
 }
 
 /** Parses "2.3000.1053895232" into a Baileys version tuple. */
@@ -274,9 +277,11 @@ export class BaileysService implements WhatsAppBackend {
   private readonly historyRequests = new Map<string, number>();
   private readonly historyInflight = new Map<string, Promise<void>>();
   private readonly ringingCalls = new Map<string, RingingCall>();
+  private readonly chatLimit: ChatLimit | null;
 
   constructor(deps: BaileysServiceDeps = {}) {
     this.deps = deps;
+    this.chatLimit = deps.chatLimit !== undefined ? deps.chatLimit : chatLimitFromEnv();
     const folder = chooseSignInFolder({
       configured: deps.sessionDir ?? process.env.BAILEYS_SESSION_DIR,
       settingName: 'BAILEYS_SESSION_DIR',
@@ -644,6 +649,7 @@ export class BaileysService implements WhatsAppBackend {
   private startEvents(store: BaileysStore): void {
     this.events ??= new MessageEvents(store, {
       normalizeChatId: id => this.normalizeJid(id),
+      ...(this.chatLimit ? { allowsChats: (ids: string[]) => this.allowsChats(this.chatLimit!, ids) } : {}),
       getMessage: id => this.getMessageById(id),
       ensureReady: timeoutMs => this.ensureReady(timeoutMs),
       annotate: async message => {
@@ -653,6 +659,29 @@ export class BaileysService implements WhatsAppBackend {
       },
     }, this.deps.events);
     this.events.start();
+  }
+
+  /** Whether any of these chats is a listed chat, or a known other id of one. */
+  private allowsChats(limit: ChatLimit, ids: string[]): boolean {
+    const keys = limit.keys(this.knownAliases([...limit.chats]));
+    return this.knownAliases(ids).some(id => keys.has(chatKey(id)));
+  }
+
+  /** The ids, their phone-number identity, and the private ids known for that identity. */
+  private knownAliases(ids: string[]): string[] {
+    const aliases = new Set(ids);
+    for (const id of ids) {
+      try {
+        const canonical = this.normalizeJid(id);
+        aliases.add(canonical);
+        for (const alias of this.requireStore().aliasesOf(canonical)) aliases.add(alias);
+      } catch { /* not a chat id, or storage not open yet: the id stands alone */ }
+    }
+    return [...aliases];
+  }
+
+  async chatAliases(ids: string[]): Promise<string[]> {
+    return this.knownAliases(ids);
   }
 
   /** The store opens during initialize(), which can still be pending when a client subscribes. */

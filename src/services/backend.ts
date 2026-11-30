@@ -86,6 +86,8 @@ export interface BackendStatus {
     lastSyncAt?: number;
     note: string;
   };
+  /** Set when WHATSAPP_ALLOWED_CHATS limits the server: the only chats it may use. */
+  allowedChats?: string[];
 }
 
 export interface WhatsAppBackend {
@@ -115,6 +117,13 @@ export interface WhatsAppBackend {
   sendReaction?(messageId: string, emoji: string): Promise<void>;
   /** Decline an incoming call that is ringing now. Baileys only for now. */
   rejectCall?(callId: string): Promise<void>;
+  /**
+   * The given chat IDs plus every other ID this backend knows for the same chats: a phone
+   * number's private @lid id and the other way round. Used to match WHATSAPP_ALLOWED_CHATS.
+   */
+  chatAliases?(ids: string[]): Promise<string[]>;
+  /** Throws when the message lies outside WHATSAPP_ALLOWED_CHATS. Only set while a limit is. */
+  assertMessageAllowed?(messageId: string): Promise<void>;
   getStatus(): BackendStatus;
   searchContacts(query: string): Promise<SimpleContact[]>;
   getContactById(contactId: string): Promise<SimpleContact | null>;
