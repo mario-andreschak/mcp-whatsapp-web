@@ -14,9 +14,9 @@ export interface ServerHandle {
   stop: () => void;
 }
 
-export function spawnServer(args: string[] = [], env: Record<string, string> = {}): ServerHandle {
-  const proc = spawn('node', ['dist/index.js', ...args], {
-    cwd: PROJECT_ROOT,
+export function spawnServer(args: string[] = [], env: Record<string, string> = {}, cwd = PROJECT_ROOT): ServerHandle {
+  const proc = spawn('node', [path.join(PROJECT_ROOT, 'dist', 'index.js'), ...args], {
+    cwd,
     // Keep e2e sign-ins inside this checkout (killOwnTestBrowsers relies on it), never in the
     // standard per-user folder that a real installation uses.
     env: {
