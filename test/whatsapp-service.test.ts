@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { makeService } from './helpers/fake-client.js';
 import { userDataRoot } from '../src/utils/data-paths.js';
+import { log } from '../src/utils/logger.js';
 
 const { MessageMedia } = createRequire(import.meta.url)('whatsapp-web.js');
 
@@ -63,6 +64,13 @@ describe('browser configuration', () => {
       expect(client.options.puppeteer?.args).toContain('--disable-setuid-sandbox');
     }
     await service.destroy();
+  });
+
+  it.runIf(process.platform === 'win32')('warns at start when the sign-in folder is too long for Chrome on Windows', () => {
+    const warn = vi.spyOn(log, 'warn');
+    vi.stubEnv('WHATSAPP_SESSION_DIR', path.join(userDataRoot(), 'x'.repeat(120)));
+    makeService();
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^The sign-in folder path is \d+ characters long/));
   });
 
   it('loads a pinned WhatsApp Web version from the remote list when WA_WEB_VERSION is set', () => {

@@ -472,7 +472,8 @@ Raise `version` in `package.json` and both `version` fields in `server.json` in 
 ### Connection Issues
 
 - Make sure you have a stable internet connection
-- If WhatsApp fails to start or the connection drops, the server tries again on its own: after 5 seconds, then with growing pauses up to 5 minutes. With the web.js backend, WhatsApp Web sometimes reloads itself while it starts (`Execution context was destroyed` in the log); the next try normally works.
+- If WhatsApp fails to start or the connection drops, the server tries again on its own: after 5 seconds, then with growing pauses up to 5 minutes.
+- On Windows, keep a web.js sign-in folder you choose with `WHATSAPP_SESSION_DIR` at 100 characters or less. Chrome keeps WhatsApp Web's data up to about 150 characters deeper inside it, and Windows paths end at 260 characters. With a longer folder, WhatsApp Web keeps failing to start (`Execution context was destroyed` in the log) or logging out (`disconnected: LOGOUT`) and never shows a QR code. The server warns about this at start. The standard folder is short enough.
 - If the connection still fails, try restarting the server
 - Check the [logs](#logs) for detailed error messages
 

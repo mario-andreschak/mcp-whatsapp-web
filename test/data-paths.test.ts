@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import {
-  baileysFolderHoldsSignIn, chooseSignInFolder, userDataRoot, webjsFolderHoldsSignIn, webjsOAuthStorePath,
+  baileysFolderHoldsSignIn, chooseSignInFolder, signInFolderTooLong, userDataRoot, webjsFolderHoldsSignIn,
+  webjsOAuthStorePath,
 } from '../src/utils/data-paths.js';
 import { packageVersion } from '../src/utils/version.js';
 
@@ -160,5 +161,25 @@ describe('version', () => {
     const recorded = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
     expect(packageVersion()).toBe(recorded);
     expect(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')).not.toMatch(/Server v\d/);
+  });
+});
+
+describe('web.js sign-in folder length on Windows', () => {
+  // Chrome keeps WhatsApp Web's data up to 147 characters below the sign-in folder, and Windows
+  // paths end at 259 characters. With a longer folder Chrome stores nothing for the page.
+  it('warns about a folder longer than 100 characters', () => {
+    const folder = 'C:/' + 'a'.repeat(98); // 101 characters
+    expect(signInFolderTooLong(folder, 'win32')).toMatch(/^The sign-in folder path is 101 characters long .*at most 100 characters with WHATSAPP_SESSION_DIR\.$/);
+  });
+
+  it('accepts a folder of up to 100 characters, like the standard one', () => {
+    expect(signInFolderTooLong('C:/' + 'a'.repeat(97), 'win32')).toBeUndefined();
+    expect(signInFolderTooLong(String.raw`C:\Users\someone\AppData\Local\mcp-whatsapp-web\whatsapp-sessions`, 'win32'))
+      .toBeUndefined();
+  });
+
+  it('only applies to Windows', () => {
+    expect(signInFolderTooLong('/' + 'a'.repeat(200), 'linux')).toBeUndefined();
+    expect(signInFolderTooLong('/' + 'a'.repeat(200), 'darwin')).toBeUndefined();
   });
 });
