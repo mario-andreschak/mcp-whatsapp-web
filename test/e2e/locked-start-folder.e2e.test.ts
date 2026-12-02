@@ -32,10 +32,17 @@ describe(`started from a folder it may not write to (${lockedFolder})`, () => {
     expect(content[0].text).toBe('pong');
   });
 
-  it('keeps running while WhatsApp starts and reaches the QR code', async () => {
-    const response = await server.rpc(3, 'tools/call', { name: 'check_auth_status', arguments: {} }, 90_000);
-    const content = (response.result as { content: Array<{ text: string }> }).content;
-    expect(content[0].text).toMatch(/not currently authenticated/i);
+  it('keeps running while WhatsApp starts and serves the QR code', async () => {
+    // get_qr_code waits about 10 s per call; WhatsApp Web needs 20-40 s for its first QR code.
+    type Content = { type: string; mimeType?: string; data?: string; text?: string };
+    let content: Content = { type: 'none' };
+    for (let id = 3; id < 13 && content.type !== 'image'; id++) {
+      const response = await server.rpc(id, 'tools/call', { name: 'get_qr_code', arguments: {} }, 90_000);
+      content = (response.result as { content: Content[] }).content[0];
+    }
+    expect(content.type, content.text).toBe('image');
+    expect(content.mimeType).toBe('image/png');
+    expect((content.data ?? '').length).toBeGreaterThan(1000);
     expect(server.proc.exitCode).toBeNull();
   });
 
