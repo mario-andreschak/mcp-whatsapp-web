@@ -390,6 +390,12 @@ export class WhatsAppService implements WhatsAppBackend {
           log.warn('Failed to clear the locked browser profile:', cleanupError);
         }
         this.scheduleReconnect('browser profile was locked by a leftover process');
+      } else {
+        // Anything else, e.g. WhatsApp Web reloading itself while web.js injects
+        // ("Execution context was destroyed"): try again with a fresh browser.
+        // Without this, a failed first start left WhatsApp unavailable until the
+        // server was restarted, because only later disconnects were retried.
+        this.scheduleReconnect(`start failed: ${message}`);
       }
       throw error;
     }
