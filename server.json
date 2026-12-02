@@ -43,11 +43,17 @@
         },
         {
           "name": "LOG_LEVEL",
-          "description": "Log level for the log file (logs/mcp-whatsapp.log)",
+          "description": "Log level for the log file (see LOG_FILE)",
           "isRequired": false,
           "format": "string",
           "default": "info",
           "choices": ["trace", "debug", "info", "warn", "error", "fatal"]
+        },
+        {
+          "name": "LOG_FILE",
+          "description": "Log file (default: logs/mcp-whatsapp.log in a fixed per-user place, e.g. %LOCALAPPDATA%\\mcp-whatsapp-web\\logs\\mcp-whatsapp.log on Windows). If it cannot be written, the server keeps running and logs to stderr only.",
+          "isRequired": false,
+          "format": "filepath"
         },
         {
           "name": "LOG_STDERR_LEVEL",

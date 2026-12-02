@@ -19,3 +19,7 @@ wheels/
 .oauth-store.json
 .mcpregistry_github_token
 .mcpregistry_registry_token
+
+# Written into the start folder by versions before 1.5.1
+.chrome-pids.json
+.wwebjs_cache/

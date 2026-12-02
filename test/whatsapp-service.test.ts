@@ -18,10 +18,17 @@ describe('browser configuration', () => {
     vi.stubEnv('WHATSAPP_SESSION_DIR', '');
     vi.stubEnv('WHATSAPP_HEADLESS', '');
     vi.stubEnv('WHATSAPP_NO_SANDBOX', '');
+    vi.stubEnv('WA_WEB_VERSION', '');
     const { fake } = makeService();
     const options = fake().options;
     // No setting and no old profile in the working directory: the fixed per-user place.
     expect(options.authStrategy).toMatchObject({ dataPath: path.join(userDataRoot(), 'whatsapp-sessions') });
+    // The copy of the WhatsApp Web page saved after sign-in goes into the sign-in folder,
+    // not into .wwebjs_cache in the start folder (read-only under Claude Desktop).
+    expect(options.webVersionCache).toEqual({
+      type: 'local',
+      path: path.join(userDataRoot(), 'whatsapp-sessions', 'wwebjs-cache'),
+    });
     expect(options.userAgent).toBe(false);
     expect(options.puppeteer?.headless).toBe(true);
     expect(options.puppeteer?.ignoreDefaultArgs).toEqual(['--enable-automation']);
@@ -37,17 +44,31 @@ describe('browser configuration', () => {
     vi.stubEnv('WHATSAPP_SESSION_DIR', 'test-session-profile');
     vi.stubEnv('WHATSAPP_HEADLESS', 'false');
     vi.stubEnv('WHATSAPP_NO_SANDBOX', 'true');
+    vi.stubEnv('WA_WEB_VERSION', '');
     const { service, fake, fakes } = makeService();
     fake().emit('disconnected', 'NAVIGATION');
     await vi.advanceTimersByTimeAsync(5100);
     expect(fakes).toHaveLength(2);
     for (const client of fakes) {
       expect(client.options.authStrategy).toMatchObject({ dataPath: path.resolve('test-session-profile') });
+      expect(client.options.webVersionCache).toEqual({
+        type: 'local',
+        path: path.join(path.resolve('test-session-profile'), 'wwebjs-cache'),
+      });
       expect(client.options.puppeteer?.headless).toBe(false);
       expect(client.options.puppeteer?.args).toContain('--no-sandbox');
       expect(client.options.puppeteer?.args).toContain('--disable-setuid-sandbox');
     }
     await service.destroy();
+  });
+
+  it('loads a pinned WhatsApp Web version from the remote list when WA_WEB_VERSION is set', () => {
+    vi.stubEnv('WA_WEB_VERSION', '2.3000.1015010992');
+    const { fake } = makeService();
+    expect(fake().options.webVersionCache).toEqual({
+      type: 'remote',
+      remotePath: 'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/2.3000.1015010992.html',
+    });
   });
 });
 

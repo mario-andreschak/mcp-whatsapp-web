@@ -135,6 +135,7 @@ You should only need to scan the QR code once. After that the server stays linke
 - If you set `BAILEYS_SESSION_DIR` (or `WHATSAPP_SESSION_DIR` for web.js), that folder is always used.
 - Older versions kept the sign-in in a `baileys-sessions` (or `whatsapp-sessions`) folder inside the folder the server was started from. If such a sign-in exists and no folder is set, the server keeps using it and says so in its log.
 - At start the log says which folder is used and whether it holds a sign-in. `get_backend_status` shows it too, as `connection.signInFolder`.
+- The same per-user folder (`mcp-whatsapp-web`) also holds the [log file](#logs) and the list of browsers the server started (`chrome-pids.json`), and web.js keeps its copy of the WhatsApp Web page inside its sign-in folder. The server writes nothing into the folder it was started from, which may be read-only: Claude Desktop starts servers in `C:\Windows\System32` on Windows and in `/` on macOS.
 
 **Moving the sign-in.** Stop every program that runs the server, move the whole folder (all files in it) to the new place, then either put it in the standard place above or point `BAILEYS_SESSION_DIR` at it, and start the server again.
 
@@ -298,22 +299,18 @@ This launches the MCP Inspector tool, which provides a web interface for testing
 
 ### Connecting to Claude Desktop
 
-1. Create a configuration file for Claude Desktop:
+1. Add the server to Claude Desktop's configuration:
 
    ```json
    {
      "mcpServers": {
        "whatsapp": {
          "command": "npx",
-         "args": [
-           "mcp-whatsapp-web"
-         ]
+         "args": ["-y", "mcp-whatsapp-web@latest"]
        }
      }
    }
    ```
-
-   Replace `PATH_TO` with the absolute path to the repository.
 
 2. Save this as `claude_desktop_config.json` in your Claude Desktop configuration directory:
 
@@ -321,7 +318,9 @@ This launches the MCP Inspector tool, which provides a web interface for testing
    - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
    - Linux: `~/.config/Claude/claude_desktop_config.json`
 
-3. Restart Claude Desktop
+3. Restart Claude Desktop. The first start downloads the package and a browser, which can take a minute or two.
+
+Claude Desktop starts servers in a folder nobody may write to (`C:\Windows\System32` on Windows, `/` on macOS). Version 1.5.0 and older tried to write their log file there and closed right at start, with `EPERM: operation not permitted` and `The value of "fd" is out of range` in Claude's log. Version 1.5.1 and newer keep everything in their own per-user folder (see [Keeping the link](#keeping-the-link)) and start normally.
 
 ### Connecting to Cursor
 
@@ -418,7 +417,7 @@ The server automatically:
 - Tracks Chrome browser processes using a PID tracking system
 - Cleans up orphaned processes on startup
 - Properly closes browser processes during shutdown
-- Maintains a record of browser PIDs in `.chrome-pids.json`
+- Keeps a list of the browsers it started in `chrome-pids.json` in its per-user folder (see [Keeping the link](#keeping-the-link))
 
 ### Manual Browser Cleanup
 
@@ -474,7 +473,13 @@ Raise `version` in `package.json` and both `version` fields in `server.json` in 
 
 - Make sure you have a stable internet connection
 - If the connection fails, try restarting the server
-- Check the logs for detailed error messages
+- Check the [logs](#logs) for detailed error messages
+
+### Logs
+
+- The server writes a log file in its per-user folder: `%LOCALAPPDATA%\mcp-whatsapp-web\logs\mcp-whatsapp.log` on Windows, `~/Library/Application Support/mcp-whatsapp-web/logs/mcp-whatsapp.log` on macOS, `~/.local/share/mcp-whatsapp-web/logs/mcp-whatsapp.log` on Linux (or under `$XDG_DATA_HOME`). `LOG_FILE` chooses another file, `LOG_LEVEL` how much goes into it.
+- Warnings and errors also go to stderr, which MCP clients keep in their own logs. Claude Desktop keeps them in `%APPDATA%\Claude\logs\mcp-server-<name>.log` on Windows and `~/Library/Logs/Claude/mcp-server-<name>.log` on macOS.
+- If the log file cannot be written, the server says so once on stderr and keeps running.
 
 ### Browser Process Issues
 

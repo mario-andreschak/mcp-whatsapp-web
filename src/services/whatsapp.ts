@@ -11,6 +11,7 @@ const {
 
 // Import types from the module
 import type WAWebJS from 'whatsapp-web.js';
+import path from 'node:path';
 
 import { log } from '../utils/logger.js';
 import { chooseSignInFolder, webjsFolderHoldsSignIn } from '../utils/data-paths.js';
@@ -120,13 +121,17 @@ export class WhatsAppService implements WhatsAppBackend {
         },
       }),
       // Optionally pin the WhatsApp Web version to protect against
-      // breaking changes rolled out by WhatsApp (e.g. WA_WEB_VERSION=2.3000.1015010992)
-      ...(process.env.WA_WEB_VERSION && {
-        webVersionCache: {
-          type: 'remote' as const,
-          remotePath: `https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/${process.env.WA_WEB_VERSION}.html`,
-        },
-      }),
+      // breaking changes rolled out by WhatsApp (e.g. WA_WEB_VERSION=2.3000.1015010992).
+      // Otherwise web.js saves a copy of the WhatsApp Web page after sign-in. Left to
+      // itself it would save it in .wwebjs_cache inside the folder the server was
+      // started from, which fails (and ends the link) when that folder is read-only,
+      // as with Claude Desktop. Keep it in the sign-in folder, which must be writable.
+      webVersionCache: process.env.WA_WEB_VERSION
+        ? {
+            type: 'remote' as const,
+            remotePath: `https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/${process.env.WA_WEB_VERSION}.html`,
+          }
+        : { type: 'local' as const, path: path.join(this.sessionDir, 'wwebjs-cache') },
     };
   }
 

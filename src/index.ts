@@ -77,15 +77,32 @@ async function gracefulShutdown(signal: string, exitCode = 0): Promise<void> {
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
+/**
+ * The last-resort handlers below must never throw themselves: an error thrown
+ * there ends the process at once, skips the graceful shutdown and hides the
+ * original error behind the new one. So if logging fails, write to stderr.
+ */
+function reportFatal(message: string, error: unknown): void {
+  try {
+    log.error(message, error);
+  } catch {
+    try {
+      process.stderr.write(`${message} ${util.format(error)}\n`);
+    } catch {
+      // Nowhere left to report it.
+    }
+  }
+}
+
 // Handle uncaught exceptions
 process.on('uncaughtException', (error) => {
-  log.error('Uncaught Exception:', error);
+  reportFatal('Uncaught Exception:', error);
   gracefulShutdown('uncaughtException', 1);
 });
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (reason) => {
-  log.error('Unhandled Promise Rejection:', reason);
+  reportFatal('Unhandled Promise Rejection:', reason);
   gracefulShutdown('unhandledRejection', 1);
 });
 

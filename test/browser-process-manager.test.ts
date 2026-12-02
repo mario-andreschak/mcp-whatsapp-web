@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { BrowserProcessManager } from '../src/utils/browser-process-manager.js';
+import { BrowserProcessManager, defaultPidFilePath } from '../src/utils/browser-process-manager.js';
+import { userDataRoot } from '../src/utils/data-paths.js';
 
 let pidFile: string;
 let manager: BrowserProcessManager;
@@ -17,6 +18,32 @@ afterEach(() => {
 });
 
 const readEntries = () => JSON.parse(fs.readFileSync(pidFile, 'utf8')) as Array<Record<string, unknown>>;
+
+describe('where the list is kept', () => {
+  // Claude Desktop starts servers in a folder nobody may write to (C:\Windows\System32, /),
+  // so the list must not live in the folder the server was started from.
+  it('uses the per-user folder by default', () => {
+    const file = defaultPidFilePath();
+    expect(file).toBe(path.join(userDataRoot(), 'chrome-pids.json'));
+    try {
+      new BrowserProcessManager().registerProcess(4242);
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject([{ pid: 4242 }]);
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  });
+
+  it('creates the folder for the list when it does not exist yet', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-pids-'));
+    const file = path.join(root, 'not', 'there', 'yet', 'chrome-pids.json');
+    try {
+      new BrowserProcessManager(file).registerProcess(4242);
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject([{ pid: 4242 }]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('registration', () => {
   it('registers a browser pid together with the owning server pid', () => {

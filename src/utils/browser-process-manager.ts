@@ -1,8 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import { log } from './logger.js';
+import { userDataRoot } from './data-paths.js';
 import { exec, execFile } from 'child_process';
 import { promisify } from 'util';
+
+/**
+ * The list of browsers this server started lives in the fixed per-user folder, never in the
+ * folder the server was started from: that one may be read-only (Claude Desktop starts servers
+ * in C:\Windows\System32 on Windows and / on macOS).
+ */
+export function defaultPidFilePath(): string {
+  return path.join(userDataRoot(), 'chrome-pids.json');
+}
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -40,7 +50,7 @@ export class BrowserProcessManager {
    * @param pidFilePath Override the PID-file location (used by tests)
    */
   constructor(pidFilePath?: string) {
-    this.pidFilePath = pidFilePath ?? path.join(process.cwd(), '.chrome-pids.json');
+    this.pidFilePath = pidFilePath ?? defaultPidFilePath();
     // Generate a unique ID for this server instance
     this.serverInstanceId = Date.now().toString() + '-' + Math.random().toString(36).substring(2, 15);
     
@@ -69,6 +79,7 @@ export class BrowserProcessManager {
    */
   saveProcesses(processes: BrowserProcess[]): void {
     try {
+      fs.mkdirSync(path.dirname(this.pidFilePath), { recursive: true });
       fs.writeFileSync(this.pidFilePath, JSON.stringify(processes, null, 2));
     } catch (error) {
       log.error('Error saving browser processes file:', error);
