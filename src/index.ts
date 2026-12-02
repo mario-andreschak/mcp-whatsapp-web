@@ -82,7 +82,7 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
  * there ends the process at once, skips the graceful shutdown and hides the
  * original error behind the new one. So if logging fails, write to stderr.
  */
-function reportFatal(message: string, error: unknown): void {
+function reportError(message: string, error: unknown): void {
   try {
     log.error(message, error);
   } catch {
@@ -94,16 +94,19 @@ function reportFatal(message: string, error: unknown): void {
   }
 }
 
-// Handle uncaught exceptions
+// Handle uncaught exceptions: the process state may be broken, so shut down.
 process.on('uncaughtException', (error) => {
-  reportFatal('Uncaught Exception:', error);
+  reportError('Uncaught Exception:', error);
   gracefulShutdown('uncaughtException', 1);
 });
 
-// Handle unhandled promise rejections
+// Handle unhandled promise rejections: log them and keep running. They come
+// from a library's own event handlers when the page they work on goes away,
+// e.g. web.js still handling a WhatsApp Web reload ("Attempted to use detached
+// Frame") while a reconnect closes that browser. The WhatsApp client recovers
+// on its own; shutting down here would only cut every MCP client off.
 process.on('unhandledRejection', (reason) => {
-  reportFatal('Unhandled Promise Rejection:', reason);
-  gracefulShutdown('unhandledRejection', 1);
+  reportError('Unhandled Promise Rejection (the server keeps running):', reason);
 });
 
 async function main() {
