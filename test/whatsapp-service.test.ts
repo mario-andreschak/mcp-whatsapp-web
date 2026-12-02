@@ -19,6 +19,9 @@ describe('browser configuration', () => {
     vi.stubEnv('WHATSAPP_HEADLESS', '');
     vi.stubEnv('WHATSAPP_NO_SANDBOX', '');
     vi.stubEnv('WA_WEB_VERSION', '');
+    // Start from an empty folder: a profile the e2e tests leave in this checkout
+    // (whatsapp-sessions) would otherwise count as an old sign-in.
+    vi.spyOn(process, 'cwd').mockReturnValue(path.join(userDataRoot(), 'empty-start-folder'));
     const { fake } = makeService();
     const options = fake().options;
     // No setting and no old profile in the working directory: the fixed per-user place.
@@ -315,6 +318,38 @@ describe('reconnection', () => {
     fake().emit('ready');
     await service.destroy();
     fake().emit('disconnected', 'LOGOUT');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fakes.length).toBe(1);
+  });
+
+  it('tries again with a fresh browser when the first start fails', async () => {
+    vi.useFakeTimers();
+    const { service, fakes, fake } = makeService();
+    // WhatsApp Web sometimes reloads itself while web.js injects its code.
+    fake().initialize.mockRejectedValueOnce(
+      new Error('Execution context was destroyed, most likely because of a navigation.'),
+    );
+    await expect(service.initialize()).rejects.toThrow(/Execution context was destroyed/);
+    expect(fakes.length).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(5100); // first backoff step is 5s
+    expect(fakes[0].destroy).toHaveBeenCalled();
+    expect(fakes.length).toBe(2);
+    expect(fakes[1].initialize).toHaveBeenCalled();
+    await service.destroy();
+  });
+
+  it('does not try again when a shutdown cut the start short', async () => {
+    vi.useFakeTimers();
+    const { service, fakes, fake } = makeService();
+    let fail!: (error: Error) => void;
+    fake().initialize.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+    const starting = service.initialize();
+    await vi.waitFor(() => expect(fake().initialize).toHaveBeenCalled());
+    const stopping = service.destroy();
+    fail(new Error('Protocol error: Target closed.'));
+    await expect(starting).rejects.toThrow(/Target closed/);
+    await stopping;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fakes.length).toBe(1);
   });

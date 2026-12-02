@@ -472,7 +472,8 @@ Raise `version` in `package.json` and both `version` fields in `server.json` in 
 ### Connection Issues
 
 - Make sure you have a stable internet connection
-- If the connection fails, try restarting the server
+- If WhatsApp fails to start or the connection drops, the server tries again on its own: after 5 seconds, then with growing pauses up to 5 minutes. With the web.js backend, WhatsApp Web sometimes reloads itself while it starts (`Execution context was destroyed` in the log); the next try normally works.
+- If the connection still fails, try restarting the server
 - Check the [logs](#logs) for detailed error messages
 
 ### Logs
