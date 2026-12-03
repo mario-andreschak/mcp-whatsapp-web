@@ -84,7 +84,7 @@
         },
         {
           "name": "WHATSAPP_SESSION_DIR",
-          "description": "webjs only: persistent browser profile folder (default: a fixed per-user place, e.g. %LOCALAPPDATA%\\mcp-whatsapp-web\\whatsapp-sessions on Windows; an existing <working directory>/whatsapp-sessions keeps being used)",
+          "description": "webjs only: persistent browser profile folder (default: a fixed per-user place, e.g. %LOCALAPPDATA%\\mcp-whatsapp-web\\whatsapp-sessions on Windows; an existing <working directory>/whatsapp-sessions keeps being used). On Windows keep it at 100 characters or less, or WhatsApp Web fails to start.",
           "isRequired": false,
           "format": "filepath"
         },

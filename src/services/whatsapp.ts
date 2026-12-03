@@ -14,7 +14,7 @@ import type WAWebJS from 'whatsapp-web.js';
 import path from 'node:path';
 
 import { log } from '../utils/logger.js';
-import { chooseSignInFolder, webjsFolderHoldsSignIn } from '../utils/data-paths.js';
+import { chooseSignInFolder, signInFolderTooLong, webjsFolderHoldsSignIn } from '../utils/data-paths.js';
 import { BrowserProcessManager } from '../utils/browser-process-manager.js';
 import { findBrowserExecutable } from '../utils/browser-finder.js';
 import type {
@@ -76,6 +76,8 @@ export class WhatsAppService implements WhatsAppBackend {
     this.clientFactory = deps?.clientFactory;
     this.browserProcessManager = deps?.browserProcessManager ?? new BrowserProcessManager();
     log.info(this.folder.explanation);
+    const tooLong = signInFolderTooLong(this.sessionDir);
+    if (tooLong) log.warn(tooLong);
     log.info(webjsFolderHoldsSignIn(this.sessionDir)
       ? 'The sign-in folder holds a saved sign-in, so no QR code should be needed.'
       : 'The sign-in folder holds no sign-in yet. Link this server with get_qr_code or request_pairing_code.');

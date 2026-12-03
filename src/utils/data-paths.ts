@@ -74,6 +74,23 @@ function safeHoldsSignIn(check: (dir: string) => boolean, dir: string): boolean 
   try { return check(dir); } catch { return false; }
 }
 
+/**
+ * Longest web.js sign-in folder path that works on Windows. Chrome keeps WhatsApp Web's data up to
+ * 147 characters deeper (session\Default\Service Worker\CacheStorage\<hash>\<uuid>\index-dir\the-real-index),
+ * and Windows paths end at 259 characters. Past that, Chrome stores nothing for the page, and WhatsApp
+ * Web keeps failing to start ("Execution context was destroyed") or logging out, without a QR code.
+ */
+export const MAX_WINDOWS_SIGN_IN_FOLDER_LENGTH = 100;
+
+/** A warning for a web.js sign-in folder too long for Chrome on Windows, or undefined when it fits. */
+export function signInFolderTooLong(dir: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform !== 'win32' || dir.length <= MAX_WINDOWS_SIGN_IN_FOLDER_LENGTH) return undefined;
+  return `The sign-in folder path is ${dir.length} characters long (${dir}). Chrome keeps WhatsApp Web's data `
+    + 'up to about 150 characters deeper inside it, and Windows paths end at 260 characters, so WhatsApp Web will '
+    + 'fail to start or keep logging out and never show a QR code. Choose a folder of at most '
+    + `${MAX_WINDOWS_SIGN_IN_FOLDER_LENGTH} characters with WHATSAPP_SESSION_DIR.`;
+}
+
 /** A Baileys sign-in is a non-empty session database. */
 export function baileysFolderHoldsSignIn(dir: string): boolean {
   try { return fs.statSync(path.join(dir, 'session.sqlite')).size > 0; } catch { return false; }
